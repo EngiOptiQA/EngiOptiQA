@@ -1,8 +1,8 @@
 """One-shot EngiOptiQA PUBO solved with OpenJij.
 
 Examples:
-    python examples/powerflow/powerflow_oneshot_openjij.py --bus 2 --bits 2
-    python examples/powerflow/powerflow_oneshot_openjij.py --bus 2 --bits 3 --encoding increment_decrement
+    python examples/powerflow/powerflow_openjij.py --bus 2 --bits 2
+    python examples/powerflow/powerflow_openjij.py --bus 2 --bits 2 --encoding increment_decrement
 
 Use the same --encoding/--bits/--bounds or --delta settings in the QAOA example to
 compare the exact same discrete objective.
