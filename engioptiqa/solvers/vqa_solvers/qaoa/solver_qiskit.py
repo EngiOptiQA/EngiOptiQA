@@ -5,7 +5,7 @@ from qiskit_aer.primitives import SamplerV2
 import time
 
 
-from .solver_base import QAOAParameterOptimizer, QAOASolverBase
+from .solver_base import QAOASolverBase
 
 class QAOASolverQiskit(QAOASolverBase):
     """Shot-based QAOA solver on Qiskit backends through OpenQASM and Qiskit."""
@@ -40,7 +40,7 @@ class QAOASolverQiskit(QAOASolverBase):
         return circuit, transpiled_circuit
 
     def get_sampler(self):
-        return SamplerV2()
+        return SamplerV2.from_backend(self.backend)
 
     def sample_counts(self, betas, gammas, shots):
         self.circuit, self.transpiled = self.prepare_circuit(betas, gammas)
