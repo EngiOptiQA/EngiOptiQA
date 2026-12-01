@@ -30,6 +30,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
+quantuminspire = ["qiskit", "qiskit-aer", "qiskit-quantuminspire"]
 # Only required for QAOASolverPennylane's 'MQSSPennylaneDevice' device, i.e. LRZ's Munich Quantum Software Stack.
 mqss = [
     "mqss-pennylane-adapter",

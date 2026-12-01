@@ -160,7 +160,7 @@ Running the one-shot example
 ----------------------------
 
 Run these commands from the EngiOptiQA repository root. The current example
-is ``examples/powerflow/powerflow_oneshot_openjij.py``; the older
+is ``examples/powerflow/powerflow_openjij.py``; the older
 ``powerflow_2bus.py`` and ``powerflow_4bus.py`` example names are no longer
 used here.
 
@@ -168,21 +168,21 @@ A small 2-bus run, using the default 2 bits per voltage component:
 
 .. code-block:: bash
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
+   python -u examples/powerflow/powerflow_openjij.py \
        --bus 2 --bits 2 --num-reads 200 --seed 0
 
 A 4-bus case with finer discretization:
 
 .. code-block:: bash
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
+   python -u examples/powerflow/powerflow_openjij.py \
        --bus 4 --bits 6 --num-reads 200 --seed 0
 
 To specify separate real and imaginary voltage ranges:
 
 .. code-block:: bash
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
+   python -u examples/powerflow/powerflow_openjij.py \
        --bus 2 --bits 3 --num-reads 200 \
        --mu-lower 0.90 --mu-upper 1.10 \
        --omega-lower -0.10 --omega-upper 0.10
@@ -229,8 +229,23 @@ Relevant files
 
 * ``engioptiqa/problems/powerflow/powerflow_analysis.py`` — power-flow
   equations, discretization, PUBO generation and voltage decoding.
-* ``examples/powerflow/powerflow_oneshot_openjij.py`` — one-shot OpenJij
+* ``examples/powerflow/powerflow_openjij.py`` — one-shot OpenJij
   example documented here.
 * ``examples/powerflow/data/`` — example input datasets.
 * ``engioptiqa/solvers/annealing_solvers/annealing_solver_openjij.py`` —
   OpenJij solver implementation.
+
+QAOA with Aer or Quantum Inspire
+--------------------------------
+
+Install the optional dependencies from the repository root and run the
+two-bus example locally::
+
+   python -m pip install -e '.[quantuminspire]'
+   python examples/powerflow/powerflow_quantuminspire.py --bus 2 --bits 2 --mode local
+
+The example optimizes QAOA angles with a local statevector. It samples the
+optimized circuit with Aer by default. To use Quantum Inspire, authenticate
+with the provider, list the available backends with
+``--list-backends``, then specify ``--mode qi --backend "<backend name>"``.
+The executor supports up to 12 logical qubits. This two-bus case uses four.
