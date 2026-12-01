@@ -1,5 +1,5 @@
 from amplify import solve, ToshibaSQBM2Client
-from amplify.client import FixstarsClient
+from amplify import AmplifyAEClient
 from amplify.client.ocean import DWaveSamplerClient, LeapHybridSamplerClient
 from datetime import timedelta
 
@@ -21,7 +21,7 @@ class AnnealingSolverAmplify(AnnealingSolver):
     def setup_client(self):
 
         if self.client_type == 'fixstars':
-            self.client = FixstarsClient(token=self.token)
+            self.client = AmplifyAEClient(token=self.token)
         elif self.client_type == 'dwave':
             self.client = DWaveSamplerClient(token=self.token)
         elif self.client_type == 'dwave_hybrid':
@@ -39,8 +39,8 @@ class AnnealingSolverAmplify(AnnealingSolver):
     def setup_solver(self):
 
         if self.client_type == 'fixstars':
-            print('Setting default timeout (ms): 800')
-            self.client.parameters.timeout = 800
+            print('Setting default time limit (ms): 800')
+            self.client.parameters.time_limit_ms = timedelta(milliseconds=800)
         elif self.client_type == 'dwave':
             print('Choosing default solver: Advantage_system4.1')
             self.client.solver = "Advantage_system4.1"
