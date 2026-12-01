@@ -30,11 +30,6 @@ dependencies = [
 dynamic = ["version"]
 
 [project.optional-dependencies]
-# Only required for QAOASolverPennylane's 'MQSSPennylaneDevice' device, i.e. LRZ's Munich Quantum Software Stack.
-mqss = [
-    "mqss-pennylane-adapter",
-    "qiskit<2"
-]
 # Only required for QAOASolverAQT, i.e. AQT's offline simulator via qiskit-aqt-provider.
 aqt = [
     "qiskit-aqt-provider"
