@@ -99,7 +99,7 @@ class QAOASolverBase(ABC):
         decomposed_circuit = qp.decompose(
             circuit, gate_set={"H", "RX", "RY", "RZ", "CNOT"}
         )
-        return qp.to_openqasm(decomposed_circuit, measure_all=False)(betas, gammas)
+return qp.to_openqasm(decomposed_circuit, measure_all=True)(betas, gammas)
 
     def store_sample_results(self, problem, counts, shots):
         results = []
