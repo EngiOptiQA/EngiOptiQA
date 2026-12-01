@@ -1,4 +1,5 @@
 from collections import defaultdict
+from statistics import mode
 from qiskit import QuantumCircuit, transpile
 from qiskit_aer import AerSimulator
 from qiskit_aer.primitives import SamplerV2
@@ -81,7 +82,7 @@ class QAOASolverQiskit(QAOASolverBase):
         )
 
     def select_parameters(self, mode, optimization_iterations=0, tau=None):
-if mode != "fixed":
+        if mode != "fixed":
             raise ValueError(f"Only 'fixed' mode is supported for {type(self).__name__}.")
         elif mode == "fixed" and optimization_iterations > 0:
             raise ValueError(f"Optimization iterations are not supported for 'fixed' mode in {type(self).__name__}.")
@@ -99,7 +100,7 @@ if mode != "fixed":
             raise ValueError("Number of layers must be a positive integer.")
         if shots is None or not isinstance(shots, int) or shots <= 0:
             raise ValueError("Number of shots must be a positive integer.")
-        if mode is not "fixed":
+        if mode != "fixed":
             if not isinstance(optimization_iterations, int) or optimization_iterations <= 0:
                 raise ValueError("optimization_iterations must be a positive integer.")
         self.prepare_problem_and_ansatz(problem, num_layers)
