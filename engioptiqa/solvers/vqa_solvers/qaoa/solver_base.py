@@ -8,7 +8,6 @@ import pennylane as qp
 from pennylane import numpy as np
 from pennylane import qaoa
 
-
 class QAOASolverBase(ABC):
     """Shared QAOA formulation and workflow contract for backend-specific solvers."""
 
@@ -96,7 +95,7 @@ class QAOASolverBase(ABC):
             self.ansatz(circuit_betas, circuit_gammas)
             return qp.sample(wires=range(self.n_qubits))
 
-        decomposed_circuit = qp.decompose(
+        decomposed_circuit = qp.transforms.decompose(
             circuit, gate_set={"H", "RX", "RY", "RZ", "CNOT"}
         )
         return qp.to_openqasm(decomposed_circuit, measure_all=True)(betas, gammas)
