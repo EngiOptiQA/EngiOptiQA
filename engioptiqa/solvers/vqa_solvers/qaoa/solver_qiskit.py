@@ -81,7 +81,7 @@ class QAOASolverQiskit(QAOASolverBase):
         )
 
     def select_parameters(self, mode, optimization_iterations=0, tau=None):
-        if mode is not "fixed":
+if mode != "fixed":
             raise ValueError(f"Only 'fixed' mode is supported for {type(self).__name__}.")
         elif mode == "fixed" and optimization_iterations > 0:
             raise ValueError(f"Optimization iterations are not supported for 'fixed' mode in {type(self).__name__}.")
