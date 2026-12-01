@@ -1,6 +1,7 @@
 from .solver_pennylane import QAOASolverPennylane
+from .solver_qiskit import QAOASolverQiskit
 
-__all__ = ["QAOASolverPennylane"]
+__all__ = ["QAOASolverPennylane", "QAOASolverQiskit"]
 
 try:
     import qiskit_aqt_provider
