@@ -11,20 +11,7 @@ from .solver_base import QAOAParameterOptimizer, QAOASolverBase
 class QAOASolverPennylane(QAOASolverBase):
     def setup_device(self, device):
         wires = range(self.n_qubits)
-
-        if device == "MQSSPennylaneDevice":
-            if not self.token:
-                raise ValueError("A token file must be provided when using MQSSPennylaneDevice.")
-            try:
-                from mqss.pennylane_adapter.device import MQSSPennylaneDevice
-            except ImportError as error:
-                raise ImportError(
-                    "Optional MQSS dependencies are required to use MQSSPennylaneDevice. "
-                    "Install them with `pip install engioptiqa[mqss]`."
-                ) from error
-            self.dev = MQSSPennylaneDevice(wires=wires, token=self.token, backends="EQE1")
-        else:
-            self.dev = qp.device(device, wires=wires)
+        self.dev = qp.device(device, wires=wires)
 
     def qaoa_probability_circuit(self):
         @qp.qnode(self.dev)
