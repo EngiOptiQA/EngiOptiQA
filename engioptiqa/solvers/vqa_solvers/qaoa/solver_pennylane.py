@@ -98,7 +98,7 @@ class QAOASolverPennylane(QAOASolverBase):
             raise ValueError("Number of shots must be specified for sampling mode.")
         if shots is not None and (not isinstance(shots, int) or shots <= 0):
             raise ValueError("Number of shots must be a positive integer.")
-        if mode is not "fixed":
+        if mode != "fixed":
             if not isinstance(optimization_iterations, int) or optimization_iterations <= 0:
                 raise ValueError("optimization_iterations must be a positive integer.")
 
