@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from engioptiqa import (
     QAOASolverPennylane,
+    QAOASolverQiskit,
     DesignOptimizationProblemRod1D,
     Rod1D,
 )
@@ -36,12 +37,6 @@ optimization_problem.compute_analytical_solution()
 # Numerical Solution
 # ==================
 
-# QAOA Solver based on PennyLane
-# -------------------------------
-qaoa_solver = QAOASolverPennylane()
-p = 5
-shots = 500
-
 # Discretization through Binary Representation of Real-Valued Nodal Coefficients and Cross Section Choice
 # -------------------------------------------------------------------------------------------------------
 binary_representation = 'normalized'
@@ -54,17 +49,26 @@ optimization_problem.generate_discretization(n_qubits_per_var, binary_representa
 penalty_weight = 7.5e2
 optimization_problem.generate_problem_formulation(penalty_weight=penalty_weight)
 
-probs = qaoa_solver.solve_problem(
+# QAOA
+# ----
+p = 5
+shots = 500
+
+# QAOA Solver based on PennyLane
+# -------------------------------
+qaoa_solver_pennylane = QAOASolverPennylane()
+probs = qaoa_solver_pennylane.solve_problem(
                 optimization_problem,
                 num_layers=p,
                 mode="fixed",
                 device="lightning.qubit",
                 circuit="sample",
                 shots=shots,
+                tau=0.75
             )
 
 # Get the Best Solution, i.e., with Minimum Objective Value
-# =========================================================
+# ---------------------------------------------------------
 best_solution = optimization_problem.get_best_solution()
 
 # Plot Force Distribution for the Best Solution
@@ -73,7 +77,33 @@ optimization_problem.plot_force(
     optimization_problem.force_analytic,
     best_solution['force'],
     subtitle='QAOA',
-    file_name= str(output_path / "force_qaoa"),
+    file_name= str(output_path / "force_qaoa_pennylane"),
+    save_fig = True,
+    save_tikz = True
+)
+
+# QAOA Solver based on PennyLane and transformed for Qiskit
+# ---------------------------------------------------------
+qaoa_solver_qiskit = QAOASolverQiskit()
+probs = qaoa_solver_qiskit.solve_problem(
+                optimization_problem,
+                num_layers=p,
+                mode="fixed",
+                shots=shots,
+                tau=0.75
+            )
+
+# Get the Best Solution, i.e., with Minimum Objective Value
+# ---------------------------------------------------------
+best_solution = optimization_problem.get_best_solution()
+
+# Plot Force Distribution for the Best Solution
+# ---------------------------------------------
+optimization_problem.plot_force(
+    optimization_problem.force_analytic,
+    best_solution['force'],
+    subtitle='QAOA',
+    file_name= str(output_path / "force_qaoa_qiskit"),
     save_fig = True,
     save_tikz = True
 )
