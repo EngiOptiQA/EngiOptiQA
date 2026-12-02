@@ -48,6 +48,9 @@ class QAOASolverPennylane(QAOASolverBase):
         if mode == "fixed":
             return self.fixed_parameters(tau=tau)
         elif mode in {"linear_ramp", "optimize"}:
+            if optimization_iterations <= 0:
+                raise ValueError(
+                    "optimization_iterations must be a positive integer for 'linear_ramp' or 'optimize' modes.")
             return QAOAParameterOptimizer(
                 self.objective_function,
                 self.num_layers,
@@ -86,7 +89,7 @@ class QAOASolverPennylane(QAOASolverBase):
         return self.store_sample_results(problem, counts, shots)
 
     def solve_problem(self, problem, num_layers=1, mode="fixed", device="lightning.qubit",
-                      circuit="probs", shots=None, tau=None, optimization_iterations=10):
+                      circuit="probs", shots=None, tau=None, optimization_iterations=0):
         if not isinstance(num_layers, (int, np.integer)) or num_layers <= 0:
             raise ValueError("Number of layers must be a positive integer.")
         if circuit not in {"probs", "sample"}:
@@ -95,8 +98,9 @@ class QAOASolverPennylane(QAOASolverBase):
             raise ValueError("Number of shots must be specified for sampling mode.")
         if shots is not None and (not isinstance(shots, int) or shots <= 0):
             raise ValueError("Number of shots must be a positive integer.")
-        if not isinstance(optimization_iterations, int) or optimization_iterations <= 0:
-            raise ValueError("optimization_iterations must be a positive integer.")
+        if mode != "fixed":
+            if not isinstance(optimization_iterations, int) or optimization_iterations <= 0:
+                raise ValueError("optimization_iterations must be a positive integer.")
 
         self.prepare_problem_and_ansatz(problem, num_layers)
         self.setup_device(device)
