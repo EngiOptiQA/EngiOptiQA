@@ -25,9 +25,5 @@ class QAOASolverAQT(QAOASolverQiskit):
             self.backend = provider.offline.ideal()
         print(f"Using AQT backend: {self.backend.name}")
 
-    def get_sampler(self):
-        from qiskit_aqt_provider.primitives import AQTSampler
-        return AQTSampler(backend=self.backend)
-
 
 
