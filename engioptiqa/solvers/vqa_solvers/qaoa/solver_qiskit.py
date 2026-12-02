@@ -40,34 +40,15 @@ class QAOASolverQiskit(QAOASolverBase):
 
         return circuit, transpiled_circuit
 
-    def get_sampler(self):
-        return SamplerV2.from_backend(self.backend)
 
     def sample_counts(self, betas, gammas, shots):
         self.circuit, self.transpiled = self.prepare_circuit(betas, gammas)
-        sampler = self.get_sampler()
-        print(f"Sampling using {type(sampler).__name__} with {shots} shots...")
-        result = sampler.run(
-            [self.transpiled],
-            shots=shots,
-        ).result()
+        print(f"Run transpiled circuit on {self.backend.name} with {shots} shots...")
+        result = self.backend.run(self.transpiled, shots=shots).result()
         return self._result_to_counts(result)
 
-    def _result_to_counts(self, sampler_result):
-        pub_result = sampler_result[0]
-        data = pub_result.data
-
-        register_names = list(data.keys())
-        if not register_names:
-            raise ValueError("Sampler result contains no measurement data.")
-
-        if len(register_names) == 1:
-            bit_array = data[register_names[0]]
-        else:
-            # Combine multiple classical registers
-            bit_array = pub_result.join_data()
-
-        counts = bit_array.get_counts()
+    def _result_to_counts(self, result):
+        counts = result.get_counts(0)
 
         return defaultdict(
             int,
