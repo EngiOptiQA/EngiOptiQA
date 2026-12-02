@@ -21,7 +21,6 @@ class QAOASolverQiskit(QAOASolverBase):
             raise ValueError("optimization_level must be an integer from 0 to 3.")
         self.optimization_level = optimization_level
 
-
     def setup_backend(self):
         self.backend = AerSimulator()
         print(f"Using Qiskit backend: {self.backend.name}")
@@ -40,11 +39,23 @@ class QAOASolverQiskit(QAOASolverBase):
 
         return circuit, transpiled_circuit
 
-
-    def sample_counts(self, betas, gammas, shots):
+    def sample_counts(self, betas, gammas, shots, timeout=None):
         self.circuit, self.transpiled = self.prepare_circuit(betas, gammas)
         print(f"Run transpiled circuit on {self.backend.name} with {shots} shots...")
-        result = self.backend.run(self.transpiled, shots=shots).result()
+
+        job = self.backend.run(self.transpiled, shots=shots)
+        try:
+            result = job.result(timeout=timeout)
+        except Exception:
+            print("Final status:", job.status())
+            raise
+
+        if not result.success:
+            raise RuntimeError(
+                "Backend execution failed.\nSystem messages: "
+                f"{getattr(result, 'system_messages', None)}"
+            )
+
         return self._result_to_counts(result)
 
     def _result_to_counts(self, result):
@@ -69,14 +80,14 @@ class QAOASolverQiskit(QAOASolverBase):
             raise ValueError(f"Optimization iterations are not supported for 'fixed' mode in {type(self).__name__}.")
         return self.fixed_parameters(tau=tau)
 
-    def execute(self, problem, betas, gammas, shots):
+    def execute(self, problem, betas, gammas, shots, timeout=None):
         start_time = time.perf_counter()
-        counts = self.sample_counts(betas, gammas, shots)
+        counts = self.sample_counts(betas, gammas, shots, timeout=timeout)
         print(f"Sampling completed in {time.perf_counter() - start_time:.3f} s")
         return self.store_sample_results(problem, counts, shots)
 
     def solve_problem(self, problem, num_layers=1, mode='fixed',
-                      shots=None, tau=None, optimization_iterations=0):
+                      shots=None, timeout=3600, tau=None, optimization_iterations=0):
         if not isinstance(num_layers, int) or num_layers <= 0:
             raise ValueError("Number of layers must be a positive integer.")
         if shots is None or not isinstance(shots, int) or shots <= 0:
@@ -86,4 +97,4 @@ class QAOASolverQiskit(QAOASolverBase):
                 raise ValueError("optimization_iterations must be a positive integer.")
         self.prepare_problem_and_ansatz(problem, num_layers)
         betas, gammas = self.select_parameters(mode=mode, optimization_iterations=optimization_iterations, tau=tau)
-        return self.execute(problem, betas, gammas, shots)
+        return self.execute(problem, betas, gammas, shots, timeout=timeout)
