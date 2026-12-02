@@ -9,5 +9,12 @@ except ImportError:
     pass
 else:
     from .solver_aqt import QAOASolverAQT
-
     __all__.append("QAOASolverAQT")
+
+try:
+    import qiskit_quantuminspire
+except ImportError:
+    pass
+else:
+    from .solver_quantum_inspire import QAOASolverQuantumInspire
+    __all__.append("QAOASolverQuantumInspire")
