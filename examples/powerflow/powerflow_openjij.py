@@ -1,11 +1,19 @@
-"""One-shot EngiOptiQA PUBO solved with OpenJij.
+"""Discretized AC power flow analysis solved with OpenJij.
 
 Examples:
-    python examples/powerflow/powerflow_oneshot_openjij.py --bus 2 --bits 2
-    python examples/powerflow/powerflow_oneshot_openjij.py --bus 2 --bits 3 --encoding increment_decrement
+    python examples/powerflow/powerflow_openjij.py \
+    --bus 2 \
+    --bits 2 \
+    --encoding adaptive_range_binary \
+    --mu-lower 0.8 --mu-upper 1.2 \
+    --omega-lower -0.2 --omega-upper 0.2
 
-Use the same --encoding/--bits/--bounds or --delta settings in the QAOA example to
-compare the exact same discrete objective.
+    python examples/powerflow/powerflow_openjij.py \
+    --bus 2 \
+    --bits 1 \
+    --encoding increment_decrement \
+    --mu-center 1.0 --omega-center 0.0 \
+    --delta-mu 0.04 --delta-omega 0.06
 """
 
 import argparse
@@ -41,23 +49,18 @@ def verify_model(problem, bits):
     return actual
 
 
-
-
 def main():
     parser = argparse.ArgumentParser(description='One-shot AC power flow with EngiOptiQA/OpenJij')
     parser.add_argument('--bus', type=int, choices=[2, 4, 9, 14], default=2)
-    parser.add_argument('--bits', type=int, default=2)
-    parser.add_argument('--encoding', choices=['adaptive_range_binary', 'range_binary', 'increment_decrement'], default='adaptive_range_binary')
-    parser.add_argument('--lower-lim', type=float, default=None,
-                        help='Optional legacy common lower bound for both components')
-    parser.add_argument('--upper-lim', type=float, default=None,
-                        help='Optional legacy common upper bound for both components')
-    parser.add_argument('--mu-lower', type=float, default=None)
-    parser.add_argument('--mu-upper', type=float, default=None)
-    parser.add_argument('--omega-lower', type=float, default=None)
-    parser.add_argument('--omega-upper', type=float, default=None)
-    parser.add_argument('--mu-base', type=float, default=1.0)
-    parser.add_argument('--omega-base', type=float, default=0.0)
+    parser.add_argument('--bits', type=int, default=None)
+    parser.add_argument('--encoding', choices=['adaptive_range_binary', 'increment_decrement'], 
+                        default='adaptive_range_binary')    
+    parser.add_argument('--mu-lower', type=float, default=0.8)
+    parser.add_argument('--mu-upper', type=float, default=1.2)
+    parser.add_argument('--omega-lower', type=float, default=-0.2)
+    parser.add_argument('--omega-upper', type=float, default=0.2)
+    parser.add_argument('--mu-center', type=float, default=1.0)
+    parser.add_argument('--omega-center', type=float, default=0.0)
     parser.add_argument('--delta-mu', type=float, default=0.04)
     parser.add_argument('--delta-omega', type=float, default=0.06)
     parser.add_argument('--num-reads', type=int, default=200)
@@ -66,15 +69,13 @@ def main():
     parser.add_argument('--no-reference', action='store_true')
     args = parser.parse_args()
 
-    if args.encoding == 'increment_decrement' and args.bits != 2:
-        parser.error('increment_decrement requires --bits 2')
+    if args.bits is None:
+        args.bits = 1 if args.encoding == 'increment_decrement' else 2
+    if args.encoding == 'increment_decrement' and args.bits != 1:
+        parser.error('increment_decrement requires --bits 1')
     if args.bits < 1 or args.num_reads < 1 or not np.isfinite(args.tolerance) or args.tolerance <= 0:
         parser.error('bits, num-reads and tolerance must be positive')
 
-    if (args.lower_lim is None) != (args.upper_lim is None):
-        parser.error('--lower-lim and --upper-lim must be provided together')
-    if args.lower_lim is not None and args.lower_lim >= args.upper_lim:
-        parser.error('Common voltage bounds must be increasing')
     for low, high in ((args.mu_lower, args.mu_upper), (args.omega_lower, args.omega_upper)):
         if low is not None and high is not None and low >= high:
             parser.error('Component voltage bounds must be increasing')
@@ -90,8 +91,6 @@ def main():
         raise ValueError(f'Expected {args.bus} buses, got {data.n_bus}')
     problem = PowerFlow(data, output_path=str(output))
     print(f'Case: {args.bus}-bus; solver=OpenJij; encoding={args.encoding}; bits={args.bits}', flush=True)
-    if data.pv_buses:
-        print('WARNING: The current PowerFlow objective does not enforce PV voltage setpoints.')
 
     if not args.no_reference:
         try:
@@ -101,27 +100,37 @@ def main():
         except RuntimeError as exc:
             print(f'WARNING: Reference minimizer did not converge: {exc}')
 
-    if args.encoding == "increment_decrement":
+    if args.encoding == 'increment_decrement':
         problem.generate_discretization(
             n_qubits_per_var=args.bits,
             binary_representation=args.encoding,
-            mu_center=args.mu_base, omega_center=args.omega_base,
-            delta_mu=args.delta_mu, delta_omega=args.delta_omega,
+            mu_center=args.mu_center,
+            omega_center=args.omega_center,
+            delta_mu=args.delta_mu,
+            delta_omega=args.delta_omega,
         )
     else:
         problem.generate_discretization(
             n_qubits_per_var=args.bits,
             binary_representation=args.encoding,
-            lower_lim=args.lower_lim, upper_lim=args.upper_lim,
-            mu_lower=args.mu_lower, mu_upper=args.mu_upper,
-            omega_lower=args.omega_lower, omega_upper=args.omega_upper,
+            lower_lim_mu=args.mu_lower,
+            upper_lim_mu=args.mu_upper,
+            lower_lim_omega=args.omega_lower,
+            upper_lim_omega=args.omega_upper,
         )
+
     problem.generate_problem_formulation()
+
     n = verify_model(problem, args.bits)
     print(f'Logical binary variables: {n}', flush=True)
     print(f'Package discretization: {args.encoding}')
-    if args.encoding != 'increment_decrement':
-        print(f'Real range: {problem.mu_range}; imaginary range: {problem.omega_range}')
+
+    if args.encoding == 'adaptive_range_binary':
+        print(f'Real range: [{args.mu_lower}, {args.mu_upper}]')
+        print(f'Imaginary range: [{args.omega_lower}, {args.omega_upper}]')
+    else:
+        print(f'Initial centers: mu={args.mu_center}, omega={args.omega_center}')
+        print(f'Step sizes: delta_mu={args.delta_mu}, delta_omega={args.delta_omega}')
 
     sampler = AnnealingSolverOpenJij()
     sampler.setup_solver()
@@ -130,7 +139,8 @@ def main():
     solutions = problem.analyze_results(result_max=1)
     if not solutions:
         raise RuntimeError('OpenJij returned no samples')
-    best = min(solutions, key=lambda x: x['residual'])
+    # best = min(solutions, key=lambda x: x['residual'])
+    best = solutions[0]
     mu, omega = np.asarray(best['mu']), np.asarray(best['omega'])
     _, magnitudes, angles = print_voltage_report(problem, mu, omega, args.tolerance)
     with (output / 'voltages.csv').open('w', newline='') as file:
