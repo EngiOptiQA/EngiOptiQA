@@ -49,3 +49,7 @@ local_scheme = "node-and-date"
 [project.urls]
 Homepage = "https://github.com/EngiOptiQA/EngiOptiQA"
 Documentation = "https://engioptiqa.github.io/EngiOptiQA/"
+
+[tool.setuptools.packages.find]
+include = ["engioptiqa", "engioptiqa.*"]
+exclude = ["jobs", "logs", "examples", "tests"]
