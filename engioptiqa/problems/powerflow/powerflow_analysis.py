@@ -167,6 +167,7 @@ class PowerFlow(Problem):
         self.initialize_discretization()
         self.generate_voltage_polys()
 
+
     def _set_aqpf_parameters(
             self, 
             mu_center, 
@@ -204,6 +205,7 @@ class PowerFlow(Problem):
         mc[self.data.ref_bus], wc[self.data.ref_bus] = 1., 0.
         self.mu_center, self.omega_center = mc, wc
         self.delta_mu, self.delta_omega = dm, dw
+
 
     def generate_voltage_polys(self):
         """Allocate bits in interleaved bus order, skipping the slack bus."""
@@ -272,12 +274,64 @@ class PowerFlow(Problem):
         self.update_formulation()
 
 
+    def get_aqpf_parameters(self):
+        """supports OuterOpt:
+        Return copies of voltage centers and step sizes."""
+
+        if self.binary_representation != "increment_decrement":
+            raise RuntimeError(
+                "Requires increment_decrement encoding."
+            )
+
+        return (
+            self.mu_center.copy(),
+            self.omega_center.copy(),
+            self.delta_mu.copy(),
+            self.delta_omega.copy(),
+        )
+
+
     def update_formulation(self, best_solution=None):
         """Rebuild the problem using the updated discretization."""
+
+        self.validate_adaptive_ranges()
+        
+        if hasattr(self, "results"):
+            del self.results
 
         self.initialize_discretization()
         self.generate_voltage_polys()
         self.generate_problem_formulation()
+
+
+    def validate_adaptive_ranges(self):
+        """Validate adaptive voltage ranges at non slack buses."""
+
+        if not self.has_adaptive_variables():
+            return
+
+        free = np.arange(self.data.n_bus) != self.data.ref_bus
+
+        for i_group, name in enumerate(("mu", "omega")):
+
+            a_min, a_max = self.get_range_limits(i_group)
+
+            invalid = np.flatnonzero(
+                free & (
+                    ~np.isfinite(a_min)
+                    | ~np.isfinite(a_max)
+                    | (a_max <= a_min)
+                )
+            )
+
+            if invalid.size:
+                i = int(invalid[0])
+
+                raise ValueError(
+                    f"Invalid adaptive range for {name} "
+                    f"at bus {i}: "
+                    f"min={a_min[i]}, max={a_max[i]}"
+                )
 
 
     def _pv_setpoints(self):
@@ -350,12 +404,25 @@ class PowerFlow(Problem):
         return np.concatenate((p[ip]+d.pd_arr[ip]-d.pg_arr[ip],
                                q[iq]+d.qd_arr[iq]-d.qg_arr[iq],
                                mu[iv]**2+omega[iv]**2-self._pv_setpoints()**2))
-    
 
+    
+    def compute_residual_vector(self, mu, omega):
+        """public wrapper to support OuterOpt: 
+        Return the physical AC power flow mismatch vector --> individual equation diagnostics"""
+        return self._residual_vector(mu, omega)
+    
     def compute_residual(self, mu, omega):
-        """Compute the mean squared power flow residual."""
+        """Compute the mean squared power flow residual --> optimization objective"""
         r = self._residual_vector(mu, omega)
         return float(np.mean(r**2)) if r.size else 0.0
+
+    def compute_max_mismatch(self, mu, omega):
+        """supports OuterOpt: 
+        Return the maximum absolute AC power flow mismatch --> physical convergence criterion"""
+
+        residuals = self.compute_residual_vector(mu, omega)
+
+        return float(np.max(np.abs(residuals), initial=0.0))
 
     def compute_reference_solution(self, tol=1e-12, max_iter=200):
         n = self.data.n_bus
@@ -367,18 +434,28 @@ class PowerFlow(Problem):
         x0 = np.r_[np.ones(len(free)), np.zeros(len(free))]
         result = least_squares(lambda x: self._residual_vector(*unpack(x)), x0,
                                ftol=tol, xtol=tol, gtol=tol, max_nfev=max_iter)
-        # if not result.success:
-        #     raise RuntimeError(f'Reference solver did not converge: {result.message}')
-        if np.max(np.abs(result.fun), initial=0.0) > 1e-7:
+        max_mismatch = float(
+            np.max(np.abs(result.fun), initial=0.0)
+        )
+
+        if not np.isfinite(max_mismatch) or max_mismatch > 1e-7:
             raise RuntimeError(
-                'Reference solver stopped with nonzero power mismatch.'
+                f"Reference solver stopped with maximum "
+                f"mismatch {max_mismatch:.3e}. "
+                f"Solver message: {result.message}"
             )
+
         mu, omega = unpack(result.x)
-        self.mu_reference, self.omega_reference = mu, omega
-        self.residual_reference = self.compute_residual(mu, omega)
-        self.print_and_log(f'Reference residual: {self.residual_reference:.3e}\n')
-        if np.max(np.abs(result.fun), initial=0.) > 1e-7:
-            self.print_and_log('Warning: reference solver stopped with nonzero mismatch.\n')
+        self.mu_reference = mu
+        self.omega_reference = omega
+        self.residual_reference = self.compute_residual(
+            mu, omega
+        )
+        self.print_and_log(
+            f"Reference residual: "
+            f"{self.residual_reference:.3e}\n"
+        )
+
         return mu, omega
 
     
@@ -432,7 +509,18 @@ class PowerFlow(Problem):
         for index,result in enumerate(results):
             bits = self.get_bit_array(result)
             mu, omega = self.decode_voltages(result)
-            residual = self.compute_residual(mu,omega)
+
+            # residual = self.compute_residual(mu,omega)
+            residual_vector = self.compute_residual_vector(mu, omega)
+            residual = float(np.mean(residual_vector**2))
+            max_mismatch = float(
+                np.max(np.abs(residual_vector), initial=0.0)
+            )
+            adaptive_vars = self.get_adaptive_vars(
+                mu.copy(),
+                omega.copy(),
+            )
+
             magnitude, angle = self.voltage_observables(mu,omega)
             # QAOA currently supplies placeholder energy=0; report physical PUBO energy.
             if hasattr(results, 'record'):
@@ -441,10 +529,28 @@ class PowerFlow(Problem):
             else:
                 frequency = getattr(result,'frequency',np.nan)
                 solver_energy = getattr(result,'energy',np.nan)
-            solutions.append(dict(bit_array=bits, mu=mu, omega=omega,
-                                  voltage_magnitude=magnitude, voltage_angle=np.deg2rad(angle),
-                                  voltage_angle_deg=angle, residual=residual, energy=residual,
-                                  solver_energy=solver_energy, frequency=frequency))
+
+            # solutions.append(dict(bit_array=bits, mu=mu, omega=omega,
+            #                       voltage_magnitude=magnitude, voltage_angle=np.deg2rad(angle),
+            #                       voltage_angle_deg=angle, residual=residual, energy=residual,
+            #                       solver_energy=solver_energy, frequency=frequency))
+
+            solutions.append(dict(bit_array=bits,
+                                    mu=mu,
+                                    omega=omega,
+                                    voltage_magnitude=magnitude,
+                                    voltage_angle=np.deg2rad(angle),
+                                    voltage_angle_deg=angle,
+                                    residual=residual,
+                                    objective=residual,
+                                    max_mismatch=max_mismatch,
+                                    adaptive_vars=adaptive_vars,
+                                    energy=residual,
+                                    solver_energy=solver_energy,
+                                    frequency=frequency,
+                                )
+                            )
+            
         solutions.sort(key=lambda s:s['residual'])
         for i,entry in enumerate(solutions[:result_max]):
             self._report_solution(i,entry)
