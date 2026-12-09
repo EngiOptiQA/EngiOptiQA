@@ -17,7 +17,7 @@ Two voltage discretization methods are supported:
 * increment-decrement encoding for adaptive quantum power
   flow (AQPF) based on spin decision variables.
 
-The examples documented here solve the resulting PUBO using simulated 
+The examples documented here solve the resulting PUBO using simulated
 annealing or the Quantum Approximate Optimization Algorithm (QAOA).
 
 The implementation supports the 2-, 4-, 9-, and 14-bus datasets.
@@ -278,7 +278,7 @@ For example:
 
    problem.generate_problem_formulation()
 
-The decoded voltage components and updated step sizes can be 
+The decoded voltage components and updated step sizes can be
 supplied through
 
 .. code-block:: python
@@ -334,7 +334,7 @@ The example passes the native PUBO formulation to the solver without
 explicitly introducing QUBO quadratization variables.
 
 Running the OpenJij example
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Run the following commands from the EngiOptiQA repository root.
 
@@ -416,7 +416,7 @@ The current Qiskit implementation supports fixed QAOA
 parameters.
 
 Running the Quantum Inspire example
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Adaptive range binary encoding:
 
