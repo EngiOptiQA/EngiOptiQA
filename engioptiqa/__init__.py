@@ -9,6 +9,7 @@ __all__ = [
     "PowerFlow",
     "PowerFlowData",
     "QAOASolverPennylane",
+    "QAOASolverQiskit",
     "Rod1D",
     "StructuralAnalysisProblemRod1D",
     "TrussStructure",
