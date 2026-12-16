@@ -1,8 +1,9 @@
 from collections import defaultdict
 from statistics import mode
 from qiskit import QuantumCircuit, transpile
+from qiskit.primitives import PrimitiveJob
 from qiskit_aer import AerSimulator
-from qiskit_aer.primitives import SamplerV2
+from qiskit_ibm_runtime import SamplerV2
 import time
 
 
@@ -11,7 +12,8 @@ from .solver_base import QAOASolverBase
 class QAOASolverQiskit(QAOASolverBase):
     """Shot-based QAOA solver on Qiskit backends through OpenQASM and Qiskit."""
 
-    def __init__(self, token_file=None, proxy=None, backend=None, optimization_level=3, *args, **kwargs):
+    def __init__(self, token_file=None, proxy=None, backend=None, optimization_level=3,
+                 *args, use_ibm_sampler=False, **kwargs):
         super().__init__(token_file=token_file, proxy=proxy, *args, **kwargs)
         if backend is not None:
             self.backend = backend
@@ -20,6 +22,7 @@ class QAOASolverQiskit(QAOASolverBase):
         if optimization_level not in range(4):
             raise ValueError("optimization_level must be an integer from 0 to 3.")
         self.optimization_level = optimization_level
+        self.use_ibm_sampler = use_ibm_sampler
 
     def setup_backend(self):
         self.backend = AerSimulator()
@@ -43,24 +46,30 @@ class QAOASolverQiskit(QAOASolverBase):
         self.circuit, self.transpiled = self.prepare_circuit(betas, gammas)
         print(f"Run transpiled circuit on {self.backend.name} with {shots} shots...")
 
-        job = self.backend.run(self.transpiled, shots=shots)
-        try:
-            result = job.result(timeout=timeout)
-        except Exception:
-            print("Final status:", job.status())
-            raise
+        if self.use_ibm_sampler:
+            job = SamplerV2(mode=self.backend).run([self.transpiled], shots=shots)
+        else:
+            job = self.backend.run(self.transpiled, shots=shots)
 
-        if not result.success:
+        if isinstance(job, PrimitiveJob):
+            result = job.result()
+        else:
+            result = job.result(timeout=timeout)
+
+        if self.use_ibm_sampler:
+            register_names = [register.name for register in reversed(self.transpiled.cregs)]
+            counts = result[0].join_data(register_names).get_counts()
+        elif not result.success:
             raise RuntimeError(
                 "Backend execution failed.\nSystem messages: "
                 f"{getattr(result, 'system_messages', None)}"
             )
+        else:
+            counts = result.get_counts(0)
 
-        return self._result_to_counts(result)
+        return self._result_to_counts(counts)
 
-    def _result_to_counts(self, result):
-        counts = result.get_counts(0)
-
+    def _result_to_counts(self, counts):
         return defaultdict(
             int,
             {
