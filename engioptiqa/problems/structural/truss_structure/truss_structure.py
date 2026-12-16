@@ -198,8 +198,9 @@ class TrussStructure(Problem):
         j = len(nodes)   # Number of joints connected to existent members
         # Reaction count: sum of fixed directions over supports
         r = 0
-        for _, fixed in self.supports.items():
-            r += sum(1 for f in fixed if f)
+        for node_id, fixed in self.supports.items():
+            if node_id in nodes:
+                r += sum(1 for f in fixed if f)
 
         # Determinacy condition for truss: m + r = nsd*j
         degree = (m + r) - self.nsd * j
@@ -394,16 +395,26 @@ class TrussStructure(Problem):
             global_matrix[index_1:index_1+nsd, index_1:index_1+nsd] += member_matrix[nsd:, nsd:]
 
         # Apply support conditions
+        fixed_dofs = []  # DOFs blocked by supports
         for node_id, fixed in self.supports.items():
             if node_id in nodes:
                 index_0 = nsd * node_index_map[node_id]
                 for a, is_fixed in enumerate(fixed):
                     if is_fixed:
                         index = index_0 + a
+                        fixed_dofs.append(index)
                         global_matrix[index, :] = 0
                         global_matrix[:, index] = 0
                         global_matrix[index, index] = 1
                         global_force[index] = 0
+
+        # If the members cannot prevent every free movement of the nodes, the truss is
+        # a mechanism: return nan forces and infinite compliance
+        free_dofs = np.setdiff1d(np.arange(num_equations), fixed_dofs)
+        K_free = global_matrix[np.ix_(free_dofs, free_dofs)]
+        if np.linalg.matrix_rank(K_free) < len(free_dofs):
+            member_forces = {i_member: np.nan for i_member in members}
+            return member_forces, np.inf
 
         # Solve for displacements
         displacements = np.linalg.solve(global_matrix, global_force)
