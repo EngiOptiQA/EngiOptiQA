@@ -3,7 +3,6 @@ from statistics import mode
 from qiskit import QuantumCircuit, transpile
 from qiskit.primitives import PrimitiveJob
 from qiskit_aer import AerSimulator
-from qiskit_ibm_runtime import SamplerV2
 import time
 
 
@@ -47,6 +46,15 @@ class QAOASolverQiskit(QAOASolverBase):
         print(f"Run transpiled circuit on {self.backend.name} with {shots} shots...")
 
         if self.use_ibm_sampler:
+            try:
+                from qiskit_ibm_runtime import SamplerV2
+            except ModuleNotFoundError as error:
+                if error.name != "qiskit_ibm_runtime":
+                    raise
+                raise ImportError(
+                    "IBM Runtime sampling requires optional dependencies. "
+                    "Install them with `pip install 'engioptiqa[ibm]'`."
+                ) from error
             job = SamplerV2(mode=self.backend).run([self.transpiled], shots=shots)
         else:
             job = self.backend.run(self.transpiled, shots=shots)
