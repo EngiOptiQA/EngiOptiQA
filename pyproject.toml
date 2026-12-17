@@ -42,6 +42,16 @@ qi = [
     "qiskit-quantuminspire~=0.18.6"
 ]
 
+# Required for IBM Runtime SamplerV2.
+ibm = [
+    "qiskit-ibm-runtime~=0.43.1"
+]
+
+# All optional hardware backend integrations.
+hardware = [
+    "engioptiqa[aqt,ibm,qi]"
+]
+
 [tool.setuptools_scm]
 version_scheme = "post-release"
 local_scheme = "node-and-date"
