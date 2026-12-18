@@ -1,236 +1,389 @@
 AC Power Flow
 =============
 
-**Contributors:**
+**Contributors**
 
 * Zeynab Kaseb (z.kaseb@tudelft.nl)
 * Matthias Moller (m.moller@tudelft.nl)
 
-The EngiOptiQA power flow module formulates AC power flow in rectangular
-voltage coordinates and converts the squared power balance mismatch into a
-polynomial unconstrained binary optimization (PUBO) problem.
+EngiOptiQA represents each bus voltage by its real and imaginary components.
+It minimizes the mean squared AC power flow residual as a polynomial
+unconstrained binary optimization (PUBO) problem.
 
-The example documented here solves **one PUBO with OpenJij simulated
-annealing**. The implementation supports the 2-, 4-, 9-, and 14-bus datasets.
+The example in ``examples/powerflow/powerflow_openjij.py`` builds one PUBO
+and solves it once with OpenJij simulated annealing. Choose **range encoding**
+to search a uniform voltage grid or **incremental encoding** to try one
+positive or negative step per component. Each run keeps the grid fixed.
 
-Paper references: https://doi.org/10.1038/s41598-024-73512-7
+Run the OpenJij example
+-----------------------
 
-Background
-----------
+Run both commands from the repository root to compare the encodings on the
+two-bus case. Each command requests 200 reads with seed 0.
 
-For a network with :math:`n` buses, let the complex bus-admittance matrix be
-:math:`Y = G + \mathrm{j}B`. Bus voltages are expressed as
+**Range encoding** (default)
 
-.. math::
+.. code-block:: bash
 
-   V_i = \mu_i + \mathrm{j}\omega_i.
+   python examples/powerflow/powerflow_openjij.py \
+       --bus 2 --encoding range_encoding --bits 2 \
+       --mu-lower 0.96 --mu-upper 1.04 \
+       --omega-lower -0.06 --omega-upper 0.06 \
+       --num-reads 200 --seed 0
 
-The complex nodal power injection is
+**Incremental encoding**
 
-.. math::
+.. code-block:: bash
 
-   P_i + \mathrm{j}Q_i
-   = V_i \overline{\sum_{j=1}^{n} Y_{ij}V_j}.
+   python examples/powerflow/powerflow_openjij.py \
+       --bus 2 --encoding incremental_encoding \
+       --mu-center 1.0 --omega-center 0.0 \
+       --delta-mu 0.04 --delta-omega 0.06 \
+       --num-reads 200 --seed 0
 
-The supported bus-type convention is:
+The commands show the default settings for each formulation. Only
+``range_encoding`` accepts ``--bits``. Incremental encoding always uses one
+bit per voltage component.
 
-.. list-table:: Bus types
+Choosing a range representation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``--binary-representation`` to set the representation for both voltage
+components. The default is ``adaptive_range_binary``. The options
+``--binary-representation-mu`` and ``--binary-representation-omega`` override
+the shared choice for the real and imaginary components, respectively.
+
+.. list-table:: Representations supported by the range formulation
    :header-rows: 1
-   :widths: 15 35 50
+
+   * - Bit weights
+     - Fixed bounds
+     - Adaptive bounds
+   * - Binary
+     - ``range_binary``
+     - ``adaptive_range_binary``
+   * - Unary
+     - ``range_unary``
+     - ``adaptive_range_unary``
+   * - Bounded-coefficient (BCE)
+     - ``range_bce``
+     - ``adaptive_range_bce``
+
+For example, use binary weights for the real component and unary weights
+for the imaginary component.
+
+.. code-block:: bash
+
+   python examples/powerflow/powerflow_openjij.py \
+       --bus 2 --encoding range_encoding --bits 3 \
+       --binary-representation-mu range_binary \
+       --binary-representation-omega adaptive_range_unary
+
+Both BCE variants require a positive integer ``--weight-upper-bound``.
+The same cap applies to every component using BCE.
+
+.. code-block:: bash
+
+   python examples/powerflow/powerflow_openjij.py \
+       --bus 2 --encoding range_encoding --bits 3 \
+       --binary-representation range_bce --weight-upper-bound 2
+
+Only adaptive representations support changing bounds between solves.
+For the same initial bounds and weights, the fixed and adaptive variants
+give the same grid in this single step example. Incremental encoding uses
+its own signed steps and accepts none of the range representation options.
+
+Case data and PV setpoints
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``--bus`` option selects 2, 4, 9 or 14 buses. The example loads
+``examples/powerflow/data/<bus>-bus/`` using ``PowerFlowData``. Bus indices
+start at zero. Use consistent per unit (p.u.) values for all network data.
+
+The supplied 9- and 14-bus cases contain PV buses. Provide their voltage
+setpoints with ``--vset-file PATH`` or place ``vset.txt`` in the case
+directory. Supply one numeric magnitude per line in bus index order,
+including entries for the slack and PQ buses. Only PV entries determine
+the setpoint residuals, and each must be finite and positive.
+
+An explicit file takes precedence over ``vset.txt``. If neither is supplied,
+the loader can infer a PV setpoint only when the per bus minimum and maximum
+voltage magnitudes coincide. The example stops if any PV setpoint is missing.
+
+AC power flow equations
+-----------------------
+
+For a network of :math:`n` buses, let :math:`Y=G+\mathrm{j}B` be the bus
+admittance matrix. The voltage and complex power injection at bus :math:`i` are
+
+.. math::
+
+   V_i = \mu_i + \mathrm{j}\omega_i, \qquad
+   P_i + \mathrm{j}Q_i
+   = V_i\,\overline{\sum_{k=0}^{n-1} Y_{ik} V_k}.
+
+In rectangular coordinates, the injections are quadratic in the voltages.
+
+.. math::
+
+   P_i &= \sum_{k=0}^{n-1} \left[
+       G_{ik}(\mu_i\mu_k + \omega_i\omega_k)
+       + B_{ik}(\omega_i\mu_k - \mu_i\omega_k)\right], \\
+   Q_i &= \sum_{k=0}^{n-1} \left[
+       G_{ik}(\omega_i\mu_k - \mu_i\omega_k)
+       - B_{ik}(\mu_i\mu_k + \omega_i\omega_k)\right].
+
+The model fixes exactly one slack bus at :math:`1+\mathrm{j}0` p.u.
+Every other bus contributes two residuals.
+
+.. list-table:: Bus types in ``bus_type.csv``
+   :header-rows: 1
+   :widths: 18 42 40
 
    * - Type
      - Specified quantities
-     - Unknown quantities
+     - Residuals in the objective
    * - Slack (0)
-     - Voltage (real and imaginary components)
-     - Active and reactive injections
+     - Real and imaginary voltage
+     - None
    * - PV (1)
-     - Active-power injection and voltage-magnitude setpoint
-     - Reactive-power injection and voltage angle
+     - Active injection and voltage magnitude
+     - Active power and squared voltage magnitude
    * - PQ (2)
-     - Active- and reactive-power injections
-     - Real and imaginary voltage components
-
-Writing the injection equations in rectangular coordinates gives
-
-.. math::
-
-   P_i &= \sum_{j=1}^{n}
-      \left[G_{ij}(\mu_i\mu_j+\omega_i\omega_j)
-      +B_{ij}(\omega_i\mu_j-\mu_i\omega_j)\right], \\
-   Q_i &= \sum_{j=1}^{n}
-      \left[G_{ij}(\omega_i\mu_j-\mu_i\omega_j)
-      -B_{ij}(\mu_i\mu_j+\omega_i\omega_j)\right].
-
-Rectangular coordinates keep these expressions polynomial in the voltage
-components.
+     - Active and reactive injections
+     - Active and reactive power
 
 Objective
----------
+~~~~~~~~~
 
-The current implementation minimizes the normalized squared mismatch
+Let :math:`P_{d,i},Q_{d,i}` denote demand, :math:`P_{g,i},Q_{g,i}`
+generation and :math:`V_i^{\mathrm{set}}` the specified PV voltage magnitude.
+The residuals are
 
 .. math::
 
-   \mathcal{L}(\mu,\omega)
-   = \frac{1}{2(n-1)}
+   r_{P,i} &= P_i + P_{d,i} - P_{g,i}, \\
+   r_{Q,i} &= Q_i + Q_{d,i} - Q_{g,i}, \\
+   r_{V,i} &= \mu_i^2 + \omega_i^2 - (V_i^{\mathrm{set}})^2.
+
+The mean squared error (MSE) is
+
+.. math::
+
+   \mathcal{L}(\mu,\omega) = \frac{1}{2(n-1)}
    \left[
-      \sum_{i\in\mathrm{PQ}\cup\mathrm{PV}}
-        (P_i+P_{d,i}-P_{g,i})^2
-      +\sum_{i\in\mathrm{PQ}}
-        (Q_i+Q_{d,i}-Q_{g,i})^2
+       \sum_{i\in\mathrm{PQ}\cup\mathrm{PV}} r_{P,i}^2
+       + \sum_{i\in\mathrm{PQ}} r_{Q,i}^2
+       + \sum_{i\in\mathrm{PV}} r_{V,i}^2
    \right].
 
-The slack-bus voltage is fixed at :math:`V_{\mathrm{slack}}=1+\mathrm{j}0`
-p.u. A zero objective means all **enforced** power-balance equations are
-satisfied. The active-power mismatch is enforced at PV and PQ buses, while the
-reactive-power mismatch is enforced at PQ buses. **The PV-bus
-voltage-magnitude equality is not yet independently enforced** by this
-objective, even though a magnitude setpoint may be supplied in the case data.
+The PV term penalizes deviations from the specified squared voltage
+magnitude. Generator reactive power limits are outside this formulation.
+Squaring the residuals produces a PUBO of degree at most four. The OpenJij
+solver samples this polynomial directly, without introducing auxiliary
+variables for conversion to a quadratic model.
 
-One-shot binary discretization
-------------------------------
+Voltage encodings
+-----------------
 
-Each non-slack bus has two unknown rectangular voltage components:
-:math:`\mu_i` and :math:`\omega_i`. The example calls
-``PowerFlow.generate_discretization()`` using EngiOptiQA's ``RealNumber``
-representation, followed by ``PowerFlow.generate_problem_formulation()``.
+Both encodings allocate variables only to non-slack buses. For each
+component :math:`x\in\{\mu_i,\omega_i\}`, the encoding determines which
+values the solver can select.
 
-For a uniformly weighted :math:`N`-bit representation over
-:math:`[x_{\min},x_{\max}]`, the voltage levels can be written as
+Range encoding
+~~~~~~~~~~~~~~
 
-.. math::
-
-   x = x_{\min}
-       +\frac{x_{\max}-x_{\min}}{2^N-1}
-       \sum_{\ell=0}^{N-1}2^{\ell}q_{\ell},
-   \qquad q_{\ell}\in\{0,1\}.
-
-The exact binary representation is determined by the selected EngiOptiQA
-``RealNumber`` option. The default example choice is ``adaptive_range``.
-
-With :math:`N` bits per component, the number of binary variables is
+``PowerFlow`` uses EngiOptiQA's ``RealNumber`` factory to create one
+representation per component. With :math:`N` bits and positive weights
+:math:`w_\ell`, the value of a component is
 
 .. math::
 
-   n_{\mathrm{binary}}=2(n-1)N.
+   x = x_{\min} + (x_{\max}-x_{\min})
+       \frac{\sum_{\ell=0}^{N-1} w_\ell q_\ell}
+            {\sum_{\ell=0}^{N-1} w_\ell},
+   \qquad q_\ell \in \{0,1\}.
 
-For example, a 4-bus network with 6 bits per voltage component uses
-:math:`2\times3\times6=36` binary variables.
+Binary weights :math:`w_\ell=2^\ell` give :math:`2^N` distinct levels.
+Unary weights :math:`w_\ell=1` give :math:`N+1` levels. BCE limits the
+largest weight. With unary or BCE weights, different bitstrings can
+represent the same voltage.
 
-The default component ranges in the updated implementation are:
+The model uses :math:`2(n-1)N` logical binary variables. The default
+binary weights and :math:`N=2` give four levels per component. The default
+intervals are :math:`[0.96,1.04]` for :math:`\mu` and :math:`[-0.06,0.06]` for
+:math:`\omega`, in p.u.
 
-* Real voltage :math:`\mu`: ``[0.8, 1.2]`` p.u.
-* Imaginary voltage :math:`\omega`: ``[-0.2, 0.2]`` p.u.
+Incremental encoding
+~~~~~~~~~~~~~~~~~~~~
 
-Use ``--mu-lower``, ``--mu-upper``, ``--omega-lower`` and ``--omega-upper``
-to change these bounds independently. The legacy ``--lower-lim`` and
-``--upper-lim`` options set a common interval for **both** components unless
-component-specific bounds are given. The defaults are not ``[-0.8, 1.2]``
-for both components.
+``PowerFlowIncremental`` assigns one bit to each component. The bit
+selects a decrease or increase from the center :math:`x_c` by a positive
+step :math:`\Delta x`.
 
-PUBO formulation and OpenJij
-----------------------------
+.. math::
 
-The power injections are quadratic in rectangular voltage coordinates.
-Squaring their mismatches produces terms of degree up to four. EngiOptiQA
-constructs the polynomial and its binary optimization model; the example
-passes that model to ``AnnealingSolverOpenJij``.
+   x = x_c + \Delta x\,(2q-1), \qquad q\in\{0,1\}.
+
+The model uses :math:`2(n-1)` logical binary variables. With the default
+centers and steps, :math:`\mu_i\in\{0.96,1.04\}` and
+:math:`\omega_i\in\{-0.06,0.06\}`. A single bit cannot select the center
+itself.
+
+The default encodings share the same endpoints. Range encoding also
+includes interior values. To compare the two methods on identical candidate
+sets, use ``--bits 1`` for range encoding and keep the matched endpoints.
+
+Python API
+----------
+
+``PowerFlowBase`` is the abstract base class for the AC equations, reference
+solution, PUBO construction and voltage decoding. Instantiate one of its
+two subclasses. The following example runs the range model from the
+repository root.
 
 .. code-block:: python
 
+   from engioptiqa.problems.powerflow import (
+       PowerFlow, PowerFlowData, PowerFlowIncremental,
+   )
+   from engioptiqa.solvers import AnnealingSolverOpenJij
+
+   data = PowerFlowData("examples/powerflow/data/2-bus")
+   problem = PowerFlow(data)
    problem.generate_discretization(
-       n_qubits_per_var=bits,
-       binary_representation="adaptive_range",
-       mu_lower=0.8,
-       mu_upper=1.2,
-       omega_lower=-0.2,
-       omega_upper=0.2,
+       n_qubits_per_var=2,
+       binary_representation="adaptive_range_binary",
+       lower_lim_mu=0.96, upper_lim_mu=1.04,
+       lower_lim_omega=-0.06, upper_lim_omega=0.06,
    )
    problem.generate_problem_formulation()
 
    solver = AnnealingSolverOpenJij()
    solver.setup_solver()
    solver.solve_problem(problem, num_reads=200, seed=0)
+   best = problem.get_best_solution()
+   if best is not None:
+       print(best["mu"], best["omega"], best["residual"])
 
-The example uses the native PUBO formulation without explicitly introducing
-QUBO quadratization variables.
+Use ``binary_representation_mu`` or ``binary_representation_omega`` to override
+``binary_representation`` for either component. Supply ``weight_upper_bound``
+when at least one component uses bounded coefficient encoding.
 
-Running the one-shot example
-----------------------------
+For incremental encoding, replace the construction of ``problem`` and
+the call to ``generate_discretization()`` with the following lines.
+Keep the formulation and solver calls unchanged.
 
-Run these commands from the EngiOptiQA repository root. The current example
-is ``examples/powerflow/powerflow_oneshot_openjij.py``; the older
-``powerflow_2bus.py`` and ``powerflow_4bus.py`` example names are no longer
-used here.
+.. code-block:: python
 
-A small 2-bus run, using the default 2 bits per voltage component:
+   problem = PowerFlowIncremental(data)
+   problem.generate_discretization(
+       mu_center=1.0, omega_center=0.0,
+       delta_mu=0.04, delta_omega=0.06,
+   )
 
-.. code-block:: bash
+Interpreting the results
+------------------------
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
-       --bus 2 --bits 2 --num-reads 200 --seed 0
+The **grid optimum** is the smallest MSE among the voltages that the
+encoding can represent. The **physical tolerance** tests whether the MSE
+is at most ``--tolerance`` (default ``1e-4``). The example also reports the
+largest absolute entry in the residual vector separately.
 
-A 4-bus case with finer discretization:
+In a 2-bus run with the default settings for each formulation, both found
+:math:`V_1 = 0.96 - \mathrm{j}0.06` p.u. Both attained the grid minimum,
+but neither grid contained a voltage that met the physical tolerance.
 
-.. code-block:: bash
+.. list-table:: Two-bus example with 200 OpenJij reads per encoding
+   :header-rows: 1
+   :widths: 42 29 29
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
-       --bus 4 --bits 6 --num-reads 200 --seed 0
+   * - Metric
+     - Range
+     - Incremental
+   * - Logical binary variables
+     - 4
+     - 2
+   * - Candidate voltages at bus 1
+     - 16
+     - 4
+   * - Minimum MSE
+     - 0.01053077
+     - 0.01053077
+   * - Maximum absolute mismatch at the minimum
+     - 0.14384615
+     - 0.14384615
+   * - Reads attaining the grid minimum
+     - 200/200 (100%)
+     - 195/200 (97.5%)
+   * - Reads meeting the MSE tolerance
+     - 0/200
+     - 0/200
 
-To specify separate real and imaginary voltage ranges:
+Read counts can vary between runs. Matching endpoints alone does not
+guarantee equal minima because the grids can contain different voltages.
 
-.. code-block:: bash
+Reference and verification
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-   python -u examples/powerflow/powerflow_oneshot_openjij.py \
-       --bus 2 --bits 3 --num-reads 200 \
-       --mu-lower 0.90 --mu-upper 1.10 \
-       --omega-lower -0.10 --omega-upper 0.10
+By default, ``compute_reference_solution()`` uses SciPy's ``least_squares``
+with a flat start to solve the continuous residual equations. The reference
+uses the same slack voltage and PV setpoints. It is independent of the
+binary grid. Use ``--no-reference`` to skip this comparison.
 
-The command-line default is ``--bits 2``. Available case sizes are 2, 4, 9
-and 14 buses. The search space grows rapidly with the number of buses and
-bits, so larger runs may require additional time and memory.
+By default, the example enumerates all binary assignments after the solver
+call for models with up to eight logical bits. Set ``--verify-max-bits`` to
+change this limit (0 to 16). Zero disables enumeration. The check never
+replaces an OpenJij sample. Above the limit, the grid optimum and its
+sampling fraction are unavailable.
 
-Reference solution and output
------------------------------
+Output files
+~~~~~~~~~~~~
 
-By default, the example also calls
-``PowerFlow.compute_reference_solution()`` to compute a continuous
-optimization-based reference, using SciPy's L-BFGS-B algorithm. The reference
-provides a baseline for comparing voltage magnitudes, phase angles and the
-power-flow residual. It is a numerical minimizer, not a guarantee that every
-physical bus constraint has been enforced.
-
-To skip this extra calculation during a quick solver test, add
-``--no-reference``. This does **not** change the OpenJij PUBO or annealing
-configuration.
-
-The example reports the decoded real and imaginary voltages, magnitudes,
-angles and physical mismatch residual. It also writes ``voltages.csv`` to a
-timestamped results directory of the form
+Each command writes its results to a separate timestamped directory.
 
 .. code-block:: text
 
-   examples/powerflow/results/powerflow_<bus>bus_openjij_oneshot/<timestamp>/
+   examples/powerflow/results/powerflow_<bus>bus_openjij_<encoding>/<timestamp>/
 
-Known limitations
------------------
+* ``voltages.csv`` contains the best sampled voltage components, magnitude
+  (p.u.) and angle (degrees) for each bus.
+* ``samples.csv`` groups reads by logical bitstring and reports the count,
+  fraction, MSE, maximum mismatch and verification results for each state.
+* ``summary.csv`` records the chosen representations, timings, best solution
+  metrics, reference errors and sampling fractions.
 
-* PV voltage-magnitude setpoints are not independently enforced in the
-  current objective.
-* Accuracy depends on the selected voltage bounds and binary resolution.
-* Annealing results depend on the number of reads and the sampling process;
-  they are not guaranteed to reach the global PUBO minimum.
-* Increasing the number of buses or bits increases the binary optimization
-  problem size and may significantly increase computational cost.
+The summary distinguishes three sampling fractions.
 
-Relevant files
---------------
+* ``best_observed_fraction`` is the fraction of reads tied for the lowest
+  MSE observed in this run.
+* ``grid_optimum_fraction`` is the fraction of reads attaining the
+  independently verified grid minimum.
+* ``mse_pass_fraction`` is the fraction of reads meeting the physical
+  tolerance.
 
-* ``engioptiqa/problems/powerflow/powerflow_analysis.py`` — power-flow
-  equations, discretization, PUBO generation and voltage decoding.
-* ``examples/powerflow/powerflow_oneshot_openjij.py`` — one-shot OpenJij
-  example documented here.
-* ``examples/powerflow/data/`` — example input datasets.
-* ``engioptiqa/solvers/annealing_solvers/annealing_solver_openjij.py`` —
-  OpenJij solver implementation.
+The example withholds fractions if the sample counts do not account for
+all requested reads. Unavailable values appear as ``N/A`` in the console
+and as empty fields in the CSV files.
+
+``solve_problem_s`` measures the elapsed time of the OpenJij solver call.
+``pipeline_s`` adds discretization, formulation, solver setup and analysis.
+The reference solve and exact grid check are timed separately.
+
+Source files
+------------
+
+* ``engioptiqa/problems/powerflow/powerflow_data.py`` defines ``PowerFlowData``.
+* ``engioptiqa/problems/powerflow/powerflow_base.py`` defines the shared
+  ``PowerFlowBase`` class.
+* ``engioptiqa/problems/powerflow/powerflow.py`` defines ``PowerFlow``.
+* ``engioptiqa/problems/powerflow/powerflow_incremental.py`` defines
+  ``PowerFlowIncremental``.
+* ``examples/powerflow/powerflow_openjij.py`` runs the single step example.
+* ``engioptiqa/solvers/annealing_solvers/annealing_solver_openjij.py``
+  implements the OpenJij solver.
+
+Related research
+----------------
+
+* `Scientific Reports, DOI 10.1038/s41598-024-73512-7 <https://doi.org/10.1038/s41598-024-73512-7>`_

@@ -1,6 +1,11 @@
-from .powerflow_analysis import PowerFlow, PowerFlowData
+from .powerflow_data import PowerFlowData
+from .powerflow_base import PowerFlowBase
+from .powerflow import PowerFlow
+from .powerflow_incremental import PowerFlowIncremental
 
 __all__ = [
-    "PowerFlow",
     "PowerFlowData",
+    "PowerFlowBase",
+    "PowerFlow",
+    "PowerFlowIncremental",
 ]
