@@ -1,12 +1,12 @@
 import numpy as np
 
-from .common import PowerFlow
+from .powerflow_base import PowerFlowBase
 
 
-class IncrementalPowerFlow(PowerFlow):
+class PowerFlowIncremental(PowerFlowBase):
     """AC power flow with one increment or decrement per voltage component."""
 
-    binary_representation = "incremental"
+    # binary_representation = "incremental"
 
     def generate_discretization(
         self,

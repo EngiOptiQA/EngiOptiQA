@@ -1,10 +1,11 @@
-from .common import PowerFlow, PowerFlowData
-from .range_encoding import RangePowerFlow
-from .incremental_encoding import IncrementalPowerFlow
+from .powerflow_data import PowerFlowData
+from .powerflow_base import PowerFlowBase
+from .powerflow import PowerFlow
+from .powerflow_incremental import PowerFlowIncremental
 
 __all__ = [
-    "PowerFlow", 
-    "PowerFlowData", 
-    "RangePowerFlow", 
-    "IncrementalPowerFlow"
-    ]
+    "PowerFlowData",
+    "PowerFlowBase",
+    "PowerFlow",
+    "PowerFlowIncremental",
+]

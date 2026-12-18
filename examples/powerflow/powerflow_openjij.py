@@ -12,6 +12,11 @@ Run from the EngiOptiQA repository root.
         --mu-center 1.0 --omega-center 0.0 --delta-mu 0.04 --delta-omega 0.06 \
         --num-reads 200 --seed 0
 
+    python examples/powerflow/powerflow_openjij.py \
+        --bus 2 --encoding range_encoding --bits 3 \
+        --binary-representation-mu range_binary \
+        --binary-representation-omega adaptive_range_unary
+
 The output directory contains summary.csv, samples.csv and voltages.csv.
 For small grids, the exact optimum is checked after the timed solver call.
 Use --verify-max-bits 0 to skip this independent check.
@@ -41,7 +46,7 @@ def positive_int(value):
 
 
 def parse_args():
-    # Only the adaptive grid has a configurable bit depth.
+    # Only the range formulation has a configurable bit depth.
     selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     selector.add_argument("--encoding", choices=("range_encoding", "incremental_encoding"),
                           default="range_encoding")
@@ -50,6 +55,18 @@ def parse_args():
                                      description="Single step AC power flow with OpenJij")
     parser.add_argument("--bus", type=int, choices=(2, 4, 9, 14), default=2)
     if selected.encoding == "range_encoding":
+        from engioptiqa.problems.powerflow import PowerFlow
+
+        choices = PowerFlow.RANGE_REPRESENTATIONS
+        parser.add_argument("--binary-representation", choices=choices,
+                            default=PowerFlow.DEFAULT_REPRESENTATION,
+                            help="Representation for both components (default: %(default)s).")
+        parser.add_argument("--binary-representation-mu", choices=choices,
+                            help="Override the real component representation.")
+        parser.add_argument("--binary-representation-omega", choices=choices,
+                            help="Override the imaginary component representation.")
+        parser.add_argument("--weight-upper-bound", type=positive_int,
+                            help="Maximum bit weight, required for BCE representations.")
         parser.add_argument("--bits", type=positive_int, default=2,
                             help="Bits per range component (default 2).")
     parser.add_argument("--vset-file", type=Path, help="One voltage magnitude per bus in bus index order.")
@@ -72,6 +89,14 @@ def parse_args():
         parser.error("--tolerance must be finite and positive")
     if args.vset_file is not None and not args.vset_file.is_file():
         parser.error("--vset-file must point to an existing file")
+    if args.encoding == "range_encoding":
+        mu_rep = args.binary_representation_mu or args.binary_representation
+        omega_rep = args.binary_representation_omega or args.binary_representation
+        uses_bce = any(rep.endswith("_bce") for rep in (mu_rep, omega_rep))
+        if uses_bce and args.weight_upper_bound is None:
+            parser.error("BCE requires --weight-upper-bound")
+        if not uses_bce and args.weight_upper_bound is not None:
+            parser.error("--weight-upper-bound applies only to BCE representations")
     return args
 
 
@@ -187,7 +212,7 @@ def report_voltage(problem, best, reference, tolerance, summary, output):
 
 def main():
     args = parse_args()
-    from engioptiqa.problems.powerflow import RangePowerFlow, IncrementalPowerFlow, PowerFlowData
+    from engioptiqa.problems.powerflow import PowerFlow, PowerFlowIncremental, PowerFlowData
     from engioptiqa.solvers import AnnealingSolverOpenJij
 
     case = HERE / "data" / f"{args.bus}-bus"
@@ -205,13 +230,17 @@ def main():
               / datetime.now().strftime("%Y_%m_%d-%H_%M_%S_%f"))
     print(f"Case: {args.bus}-bus | Solver: openjij | Encoding: {args.encoding}", flush=True)
     is_range = args.encoding == "range_encoding"
-    cls = RangePowerFlow if is_range else IncrementalPowerFlow
+    cls = PowerFlow if is_range else PowerFlowIncremental
     problem = cls(data, output_path=str(output))
     output.mkdir(parents=True, exist_ok=True)
     start = time.perf_counter()
     if is_range:
         problem.generate_discretization(
             n_qubits_per_var=args.bits,
+            binary_representation=args.binary_representation,
+            binary_representation_mu=args.binary_representation_mu,
+            binary_representation_omega=args.binary_representation_omega,
+            weight_upper_bound=args.weight_upper_bound,
             lower_lim_mu=args.mu_lower, upper_lim_mu=args.mu_upper,
             lower_lim_omega=args.omega_lower, upper_lim_omega=args.omega_upper,
         )
@@ -248,6 +277,11 @@ def main():
                         logical_states=2**n, mse_tolerance=args.tolerance,
                         discretization_s=discretization_s, reference_s=reference_s,
                         formulation_s=formulation_s)
+    summary.update(
+        binary_representation_mu=problem.real_number_mu.binary_representation if is_range else None,
+        binary_representation_omega=problem.real_number_omega.binary_representation if is_range else None,
+        weight_upper_bound=args.weight_upper_bound if is_range else None,
+    )
     for key in ("mu_lower", "mu_upper", "omega_lower", "omega_upper",
                 "mu_center", "omega_center", "delta_mu", "delta_omega"):
         is_bound = key.endswith(("lower", "upper"))
